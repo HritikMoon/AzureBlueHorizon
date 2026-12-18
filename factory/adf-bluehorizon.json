@@ -1,0 +1,16 @@
+{
+	"name": "adf-bluehorizon",
+	"properties": {
+		"trustModeClaimForMi": {
+			"value": "Disabled",
+			"editable": true,
+			"isExplicitlySet": false
+		}
+	},
+	"location": "centralus",
+	"identity": {
+		"type": "SystemAssigned",
+		"principalId": "c3b58ebe-3e75-45f3-a0ed-b3e4f6db27f9",
+		"tenantId": "97a5a630-6510-4ac9-bb99-d3665a89275f"
+	}
+}

@@ -1,0 +1,218 @@
+{
+	"name": "pl_cdc_extract_sqlserver",
+	"properties": {
+		"activities": [
+			{
+				"name": "lkp_max_lsn",
+				"type": "Lookup",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "SqlServerSource",
+						"sqlReaderQuery": "SELECT CONVERT(varchar(24), sys.fn_cdc_get_max_lsn(), 1) AS max_lsn",
+						"queryTimeout": "02:00:00",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "ds_sql_tos",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": true
+				}
+			},
+			{
+				"name": "lkp_tables",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "AzureSqlSource",
+						"sqlReaderQuery": "SELECT table_name, capture_instance, column_list, last_lsn FROM ctl.ingest_watermark WHERE source='tos_sqlserver' AND enabled=1",
+						"queryTimeout": "02:00:00",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "ds_sql_control",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "foreach_table",
+				"type": "ForEach",
+				"state": "Inactive",
+				"onInactiveMarkAs": "Succeeded",
+				"dependsOn": [
+					{
+						"activity": "lkp_tables",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					},
+					{
+						"activity": "lkp_max_lsn",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('lkp_tables').output.value",
+						"type": "Expression"
+					},
+					"batchCount": 3,
+					"activities": [
+						{
+							"name": "if_new_changes",
+							"type": "IfCondition",
+							"dependsOn": [],
+							"userProperties": [],
+							"typeProperties": {
+								"expression": {
+									"value": "@not(equals(item().last_lsn, activity('lkp_max_lsn').output.firstRow.max_lsn))",
+									"type": "Expression"
+								},
+								"ifTrueActivities": [
+									{
+										"name": "copy_changes",
+										"type": "Copy",
+										"dependsOn": [],
+										"policy": {
+											"timeout": "0.12:00:00",
+											"retry": 0,
+											"retryIntervalInSeconds": 30,
+											"secureOutput": false,
+											"secureInput": false
+										},
+										"userProperties": [],
+										"typeProperties": {
+											"source": {
+												"type": "SqlServerSource",
+												"sqlReaderQuery": {
+													"value": "DECLARE @from binary(10) = sys.fn_cdc_increment_lsn(CONVERT(binary(10), '@{item().last_lsn}', 1));\nDECLARE @to binary(10) = CONVERT(binary(10), '@{activity('lkp_max_lsn').output.firstRow.max_lsn}', 1);\nSELECT __$operation AS cdc_operation, sys.fn_cdc_map_lsn_to_time(__$start_lsn) AS ing_cdc_ts, @{item().column_list}\nFROM cdc.fn_cdc_get_all_changes_@{item().capture_instance}(@from, @to, 'all')",
+													"type": "Expression"
+												},
+												"queryTimeout": "02:00:00",
+												"partitionOption": "DynamicRange",
+												"partitionSettings": {
+													"partitionUpperBound": "",
+													"partitionLowerBound": ""
+												}
+											},
+											"sink": {
+												"type": "ParquetSink",
+												"storeSettings": {
+													"type": "AzureBlobFSWriteSettings"
+												},
+												"formatSettings": {
+													"type": "ParquetWriteSettings"
+												}
+											},
+											"enableStaging": false,
+											"translator": {
+												"type": "TabularTranslator",
+												"typeConversion": true,
+												"typeConversionSettings": {
+													"allowDataTruncation": true,
+													"treatBooleanAsNumber": false
+												}
+											}
+										},
+										"inputs": [
+											{
+												"referenceName": "ds_sql_tos",
+												"type": "DatasetReference"
+											}
+										],
+										"outputs": [
+											{
+												"referenceName": "ds_staging_parquet",
+												"type": "DatasetReference",
+												"parameters": {
+													"folder": "folder: dbo/@{item().table_name}/changes/@{formatDateTime(utcnow(),'yyyy/MM/dd')}",
+													"file": "file: @{item().table_name}_@{formatDateTime(utcnow(),'yyyyMMdd_HHmmss')}.parquet"
+												}
+											}
+										]
+									}
+								]
+							}
+						},
+						{
+							"name": "sp_set_watermark",
+							"type": "SqlServerStoredProcedure",
+							"dependsOn": [
+								{
+									"activity": "if_new_changes",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"storedProcedureName": "[ctl].[set_watermark]",
+								"storedProcedureParameters": {
+									"lsn": {
+										"value": {
+											"value": "@activity('lkp_max_lsn').output.firstRow.max_lsn",
+											"type": "Expression"
+										},
+										"type": "String"
+									},
+									"source": {
+										"value": "tos_sqlserver",
+										"type": "String"
+									},
+									"tbl": {
+										"value": {
+											"value": "@item().table_name",
+											"type": "Expression"
+										},
+										"type": "String"
+									}
+								}
+							},
+							"linkedServiceName": {
+								"referenceName": "ls_sql_control",
+								"type": "LinkedServiceReference"
+							}
+						}
+					]
+				}
+			}
+		],
+		"concurrency": 1,
+		"annotations": [],
+		"lastPublishTime": "2026-12-15T07:07:22Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

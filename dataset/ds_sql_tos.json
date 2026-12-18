@@ -1,0 +1,13 @@
+{
+	"name": "ds_sql_tos",
+	"properties": {
+		"linkedServiceName": {
+			"referenceName": "ls_sqlserver_tos",
+			"type": "LinkedServiceReference"
+		},
+		"annotations": [],
+		"type": "SqlServerTable",
+		"schema": []
+	},
+	"type": "Microsoft.DataFactory/factories/datasets"
+}
