@@ -1,0 +1,39 @@
+{
+	"$schema": "https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#",
+	"contentVersion": "1.0.0.0",
+	"parameters": {
+		"factoryName": {
+			"value": "adf-bluehorizon"
+		},
+		"ls_sql_control_password": {
+			"value": ""
+		},
+		"ls_sqlserver_tos_password": {
+			"value": ""
+		},
+		"ls_adls_properties_typeProperties_url": {
+			"value": "https://storagebluehorizon.dfs.core.windows.net/"
+		},
+		"ls_keyvault_properties_typeProperties_baseUrl": {
+			"value": "https://vault-bluehorizon.vault.azure.net/"
+		},
+		"ls_sql_control_properties_typeProperties_server": {
+			"value": "bh-sql-server-2026.database.windows.net"
+		},
+		"ls_sql_control_properties_typeProperties_database": {
+			"value": "BH-sql-db"
+		},
+		"ls_sql_control_properties_typeProperties_userName": {
+			"value": "bluehorizon-server"
+		},
+		"ls_sqlserver_tos_properties_typeProperties_server": {
+			"value": "DESKTOP-U6KMEL0\\MSSQLSERVER01"
+		},
+		"ls_sqlserver_tos_properties_typeProperties_database": {
+			"value": "TerminalDB"
+		},
+		"ls_sqlserver_tos_properties_typeProperties_userName": {
+			"value": "adf_reader"
+		}
+	}
+}
